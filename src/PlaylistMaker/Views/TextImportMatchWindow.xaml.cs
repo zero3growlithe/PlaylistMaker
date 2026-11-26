@@ -22,7 +22,12 @@ namespace PlaylistMaker.Views
         private const double ExactMatchFloor = 0.999;
 
         private readonly List<TrackMatchResult> matchResults;
-        private bool isSyncingThresholds;
+
+        /// <summary>
+        /// Starts true: the sliders can raise ValueChanged while the window is still being built, and at that
+        /// point the results are not there yet.
+        /// </summary>
+        private bool isSyncingThresholds = true;
 
         public TextImportMatchWindow(
             List<TrackMatchResult> matchResults,
@@ -41,9 +46,12 @@ namespace PlaylistMaker.Views
                 + ", compared with the music files in \"" + searchFolder + "\". Click a file name to pick "
                 + "another file for that line, or right-click a row to skip it.";
 
-            isSyncingThresholds = true;
             WarningSlider.Value = ClampPercent(warningThreshold * 100.0);
             ProblemSlider.Value = ClampPercent(problemThreshold * 100.0);
+            if (ProblemSlider.Value > WarningSlider.Value)
+            {
+                ProblemSlider.Value = WarningSlider.Value;
+            }
             isSyncingThresholds = false;
 
             ApplyThresholds();
@@ -54,7 +62,7 @@ namespace PlaylistMaker.Views
 
         private void OnThresholdChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (isSyncingThresholds)
+            if (isSyncingThresholds || WarningSlider == null || ProblemSlider == null)
             {
                 return;
             }

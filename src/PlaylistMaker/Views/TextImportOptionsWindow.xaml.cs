@@ -12,7 +12,10 @@ namespace PlaylistMaker.Views
     /// </summary>
     public partial class TextImportOptionsWindow : Window
     {
-        private bool isSyncingThresholds;
+        /// <summary>
+        /// Starts true: the sliders can raise ValueChanged while the window is still being built.
+        /// </summary>
+        private bool isSyncingThresholds = true;
 
         public TextImportOptionsWindow(
             string textFilePath,
@@ -31,6 +34,11 @@ namespace PlaylistMaker.Views
 
             WarningSlider.Value = ClampPercent(warningPercent, 99.0);
             ProblemSlider.Value = ClampPercent(problemPercent, 95.0);
+            if (ProblemSlider.Value > WarningSlider.Value)
+            {
+                ProblemSlider.Value = WarningSlider.Value;
+            }
+            isSyncingThresholds = false;
             UpdateThresholdTexts();
 
             HeaderText.Text = "The text file is read line by line, each line is a track name, and the folder you "
@@ -95,7 +103,7 @@ namespace PlaylistMaker.Views
 
         private void OnThresholdChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
         {
-            if (isSyncingThresholds)
+            if (isSyncingThresholds || WarningSlider == null || ProblemSlider == null)
             {
                 return;
             }
