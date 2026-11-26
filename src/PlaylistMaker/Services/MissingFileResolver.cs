@@ -70,7 +70,11 @@ namespace PlaylistMaker.Services
             return fixedCount;
         }
 
-        private static IEnumerable<string> EnumerateFiles(string folder, bool recursive)
+        /// <summary>
+        /// Every file under <paramref name="folder"/>, skipping folders that cannot be read. Shared with the
+        /// text import, which needs the same walk without the "is this the missing file" logic.
+        /// </summary>
+        public static IEnumerable<string> EnumerateFiles(string folder, bool recursive)
         {
             if (!recursive)
             {

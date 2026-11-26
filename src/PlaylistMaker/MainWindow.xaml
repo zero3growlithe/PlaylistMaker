@@ -182,6 +182,8 @@
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Save" Click="OnSaveClick" ToolTip="Ctrl+S - always asks where to save" />
                             <Button Content="Load" Click="OnLoadClick" ToolTip="Replaces the entries of the current tab" />
+                            <Button Content="Import from text..." Click="OnImportFromTextClick"
+                                    ToolTip="Read a text file with one track name per line and look the files up in a folder" />
                             <Button Content="View in Explorer" Click="OnViewInExplorerClick" ToolTip="E" />
                             <Button Content="Undo" Click="OnUndoClick" ToolTip="Ctrl+Z" />
                             <Button Content="Redo" Click="OnRedoClick" ToolTip="Ctrl+Y" />

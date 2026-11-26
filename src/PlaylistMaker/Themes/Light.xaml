@@ -58,4 +58,8 @@
     <SolidColorBrush x:Key="{x:Static SystemColors.InfoBrushKey}" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="{x:Static SystemColors.InfoTextBrushKey}" Color="#FF1F2328" />
 
+    <!-- ── Text import: rows the matcher is unsure about ────────────────── -->
+    <SolidColorBrush x:Key="MatchWarningBackground" Color="#FFFFF4C2" />
+    <SolidColorBrush x:Key="MatchProblemBackground" Color="#FFFFD8D2" />
+
 </ResourceDictionary>

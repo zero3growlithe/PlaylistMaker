@@ -51,6 +51,18 @@ When you save a single selected folder, the default playlist name is **that fold
 - The two palettes are `Themes/Light.xaml` and `Themes/Dark.xaml`; they define exactly the same keys. `Themes/Controls.xaml` holds every control style and takes its colours from the palette with `DynamicResource`, which is what makes a swap repaint instead of requiring a restart.
 - Both palettes also override the `SystemColors` keys, so the stock templates the app does not restyle (scroll bars inside old controls, a `ComboBox` edit box, native tooltips) cannot fall back to white on a dark window.
 
+### *Import playlist from a text file*
+
+The **Import from text...** button in the playlist toolbar turns a plain list of track names into a playlist:
+
+1. Pick the text file - one track name per line. Empty lines and lines starting with `#` or `;` are skipped, so a pasted `.m3u` works too.
+2. Pick the folder the music is in and say whether its subfolders count as well.
+3. Set the two similarity lines. Rows less similar than the **yellow** line are highlighted, rows below the **red** line are highlighted harder; both start at 99% and 95% and are remembered in `settings.json`. They can also be moved while the result is on screen, and the rows recolour as you drag.
+4. The result window puts every line of the text file next to the file that was found for it, with the percentage and a word about how it was found (*exact name*, *similar name*, *picked by hand*, *not found*). Clicking a found file name opens the picker so you can point that line at another file; right-click a row to skip the line or to use it again. Lines that match nothing are red and go nowhere.
+5. **Add ... to the playlist** puts the accepted files in text-file order into a new tab named after the text file - or into the current tab if you untick that box.
+
+Matching ignores case, accents, punctuation, a leading track number and the file extension. A file name that holds every word of the line plus extra ones (`Artist - Title (Official Video)`) scores 98%, so it shows up as a near miss rather than as an identical name, and one wrong letter inside a long name still lands just under the 99% line instead of falling to red.
+
 ### *Generate ID3 tags from file names*
 
 Right-click a folder (or several) in the tree and pick **Generate ID3 tags from file names...** to fill in artist and album from a search term you type once:

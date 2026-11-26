@@ -30,6 +30,20 @@ namespace PlaylistMaker.Services
         /// <summary>"Light" or "Dark"; anything else (including an older settings file) means light.</summary>
         public string Theme { get; set; } = "Light";
 
+        /// <summary>Similarity in percent below which a text-import row is highlighted yellow.</summary>
+        public double TextImportWarningPercent { get; set; } = 99.0;
+
+        /// <summary>Similarity in percent below which a text-import row is highlighted red.</summary>
+        public double TextImportProblemPercent { get; set; } = 95.0;
+
+        /// <summary>The folder the last text import searched for tracks in.</summary>
+        public string TextImportSearchFolder { get; set; } = string.Empty;
+
+        public bool TextImportIncludeSubfolders { get; set; } = true;
+
+        /// <summary>True when the last text import put its result in a new tab.</summary>
+        public bool TextImportCreateNewTab { get; set; } = true;
+
         public static string SettingsFilePath
         {
             get

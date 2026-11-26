@@ -7,6 +7,8 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -845,6 +847,156 @@ namespace PlaylistMaker
             viewModel.LoadPlaylist(dialog.FileName);
             BindActiveTab();
             UpdateSummary("Loaded " + dialog.FileName + " into tab \"" + tab.Name + "\".");
+        }
+
+        /// <summary>
+        /// Text import: ask for the text file, ask where the files are and how close a name has to be, match,
+        /// let the user correct the result, then put the accepted files into a tab.
+        /// </summary>
+        private async void OnImportFromTextClick(object sender, RoutedEventArgs e)
+        {
+            OpenFileDialog textDialog = new OpenFileDialog
+            {
+                Title = "Pick the text file with one track name per line",
+                Filter = "Text files (*.txt)|*.txt|Playlists (*.m3u;*.m3u8)|*.m3u;*.m3u8|All files (*.*)|*.*",
+                CheckFileExists = true
+            };
+
+            string rememberedFolder = userSettings.TextImportSearchFolder;
+            if (rememberedFolder.Length > 0 && Directory.Exists(rememberedFolder))
+            {
+                textDialog.InitialDirectory = rememberedFolder;
+            }
+
+            if (textDialog.ShowDialog(this) != true)
+            {
+                return;
+            }
+
+            string startFolder = rememberedFolder;
+            if (!Directory.Exists(startFolder))
+            {
+                startFolder = SafeDirectoryOf(textDialog.FileName);
+            }
+
+            TextImportOptionsWindow options = new TextImportOptionsWindow(
+                textDialog.FileName,
+                startFolder,
+                userSettings.TextImportIncludeSubfolders,
+                userSettings.TextImportWarningPercent,
+                userSettings.TextImportProblemPercent,
+                userSettings.TextImportCreateNewTab)
+            {
+                Owner = this
+            };
+            if (options.ShowDialog() != true)
+            {
+                return;
+            }
+
+            string textFilePath = options.TextFilePath;
+            string searchFolder = options.SearchFolder;
+            bool includeSubfolders = options.IncludeSubfolders;
+            double warningThreshold = options.WarningThreshold;
+            double problemThreshold = options.ProblemThreshold;
+            bool createNewTab = options.CreateNewTab;
+
+            userSettings.TextImportSearchFolder = searchFolder;
+            userSettings.TextImportIncludeSubfolders = includeSubfolders;
+            userSettings.TextImportWarningPercent = warningThreshold * 100.0;
+            userSettings.TextImportProblemPercent = problemThreshold * 100.0;
+            userSettings.TextImportCreateNewTab = createNewTab;
+            userSettings.Save();
+
+            string textFileName = Path.GetFileName(textFilePath);
+            UpdateSummary("Looking for the " + searchFolder + " files behind the lines of \"" + textFileName + "\"...");
+
+            Cursor? previousCursor = Mouse.OverrideCursor;
+            Mouse.OverrideCursor = Cursors.Wait;
+            List<TrackMatchResult> matches;
+            try
+            {
+                matches = await Task.Run(() => TextPlaylistImportService.Match(
+                    textFilePath,
+                    searchFolder,
+                    includeSubfolders,
+                    warningThreshold,
+                    problemThreshold,
+                    CancellationToken.None));
+            }
+            catch (IOException exception)
+            {
+                UpdateSummary("The text file could not be read.");
+                MessageBox.Show(this, "The text file could not be read: " + exception.Message, "Import playlist from a text file",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                UpdateSummary("A folder could not be read.");
+                MessageBox.Show(this, "A folder could not be read: " + exception.Message, "Import playlist from a text file",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+            finally
+            {
+                Mouse.OverrideCursor = previousCursor;
+            }
+
+            if (matches.Count == 0)
+            {
+                UpdateSummary("\"" + textFileName + "\" holds no track names.");
+                return;
+            }
+
+            TextImportMatchWindow matchWindow = new TextImportMatchWindow(
+                matches,
+                textFilePath,
+                searchFolder,
+                warningThreshold,
+                problemThreshold)
+            {
+                Owner = this
+            };
+            if (matchWindow.ShowDialog() != true)
+            {
+                UpdateSummary("Text import cancelled.");
+                return;
+            }
+
+            List<string> selectedPaths = matchWindow.SelectedPaths;
+            if (selectedPaths.Count == 0)
+            {
+                UpdateSummary("Text import: nothing was accepted.");
+                return;
+            }
+
+            if (createNewTab)
+            {
+                PlaylistTab importTab = viewModel.CreateTab();
+                importTab.Name = "Import - " + Path.GetFileNameWithoutExtension(textFilePath);
+            }
+
+            int added = viewModel.AddPaths(selectedPaths);
+            BindActiveTab();
+            UpdateSummary("Added " + added + (added == 1 ? " track" : " tracks") + " from \"" + textFileName
+                + "\" to \"" + viewModel.ActiveTab.Name + "\".");
+        }
+
+        private static string SafeDirectoryOf(string path)
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return string.Empty;
+            }
+            try
+            {
+                return Path.GetDirectoryName(path) ?? string.Empty;
+            }
+            catch (ArgumentException)
+            {
+                return string.Empty;
+            }
         }
 
         private void OnViewInExplorerClick(object sender, RoutedEventArgs e)
