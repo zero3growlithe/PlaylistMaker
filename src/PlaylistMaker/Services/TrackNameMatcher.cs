@@ -6,7 +6,7 @@ using System.Text.RegularExpressions;
 
 namespace PlaylistMaker.Services
 {
-    /// <summary>One music file the matcher may pick, with its name already reduced to the comparable form.</summary>
+    /// <summary>One music file the matcher may pick, with its name already reduced to the comparable forms.</summary>
     public sealed class TrackNameCandidate
     {
         private static readonly string[] EmptyTokens = new string[0];
@@ -17,6 +17,12 @@ namespace PlaylistMaker.Services
             string fileName = System.IO.Path.GetFileNameWithoutExtension(FullPath);
             NormalizedName = TrackNameMatcher.Normalize(fileName);
             Tokens = NormalizedName.Length == 0 ? EmptyTokens : TrackNameMatcher.Tokenize(NormalizedName);
+
+            // JDownloader and friends decorate downloaded names: "Bitches (128kbit_AAC).m4a". The bracketed
+            // part is bitrate/language/encoder noise, so every name is also offered without it.
+            string stripped = TrackNameMatcher.StripBracketed(fileName);
+            CleanNormalizedName = TrackNameMatcher.Normalize(stripped);
+            CleanTokens = CleanNormalizedName.Length == 0 ? EmptyTokens : TrackNameMatcher.Tokenize(CleanNormalizedName);
         }
 
         public string FullPath { get; }
@@ -25,6 +31,11 @@ namespace PlaylistMaker.Services
         public string NormalizedName { get; }
 
         public string[] Tokens { get; }
+
+        /// <summary>The same name with every "(...)", "[...]" and "{...}" segment removed; empty when nothing is left.</summary>
+        public string CleanNormalizedName { get; }
+
+        public string[] CleanTokens { get; }
     }
 
     /// <summary>
@@ -50,8 +61,36 @@ namespace PlaylistMaker.Services
         /// </summary>
         private const double TokenPartialCredit = 0.90;
 
+        /// <summary>The whole line against the whole file name is the only reading that may reach 1.0.</summary>
+        private const double WholeLineCeiling = 1.0;
+
+        /// <summary>The whole line without its own bracketed parts, against the whole file name.</summary>
+        private const double StrippedLineCeiling = 0.99;
+
+        /// <summary>Only the title of the line ("artists - title") against the whole file name.</summary>
+        private const double TitleCeiling = 0.97;
+
+        /// <summary>Only the title, and without the title's own bracketed parts.</summary>
+        private const double StrippedTitleCeiling = 0.96;
+
+        /// <summary>Any reading of the line against a file name whose bracketed parts are ignored.</summary>
+        private const double StrippedFileNameCeiling = 0.99;
+
+        /// <summary>How many readings of one line are scored; text-file lines are short, so this is plenty.</summary>
+        private const int MaximumQueryForms = 8;
+
+        /// <summary>Separators that sit between the artist block and the title.</summary>
+        private static readonly string[] TitleSeparators = { " - ", " – ", " — ", " | " };
+
+        private const string MiddleDotSeparator = " · ";
+
         private static readonly Regex LeadingTrackNumber = new Regex(
             @"^\s*\d{1,3}\s*(?:[\.\)\-_:]|\s)\s*",
+            RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
+        /// <summary>"(128kbit_AAC)", "[Official Video]" - the parts of a downloaded name that carry no title.</summary>
+        private static readonly Regex BracketedPart = new Regex(
+            @"[\(\[\{][^\)\]\}]*[\)\]\}]",
             RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
         /// <summary>Letters that survive Unicode decomposition as themselves and have to be mapped by hand.</summary>
@@ -136,6 +175,96 @@ namespace PlaylistMaker.Services
             return normalized.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         }
 
+        /// <summary>Drops "(...)", "[...]" and "{...}" segments - bitrate, language and encoder noise in downloaded names.</summary>
+        public static string StripBracketed(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text))
+            {
+                return string.Empty;
+            }
+            return BracketedPart.Replace(text, " ").Trim();
+        }
+
+        /// <summary>
+        /// The title part of a line that carries artists or an album in front of it. "Everything after the first
+        /// separator" and "everything after the last one" are both offered, because a line can be either
+        /// "Artist - Title" or "Artist - Album - 03 - Title".
+        /// </summary>
+        public static List<string> ExtractTitles(string line)
+        {
+            List<string> titles = new List<string>();
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return titles;
+            }
+
+            string trimmed = line.Trim();
+            int firstSeparator = -1;
+            int firstSeparatorLength = 0;
+            int lastSeparator = -1;
+            int lastSeparatorLength = 0;
+
+            foreach (string separator in TitleSeparators)
+            {
+                int index = trimmed.IndexOf(separator, StringComparison.Ordinal);
+                if (index >= 0 && (firstSeparator < 0 || index < firstSeparator))
+                {
+                    firstSeparator = index;
+                    firstSeparatorLength = separator.Length;
+                }
+
+                index = trimmed.LastIndexOf(separator, StringComparison.Ordinal);
+                if (index > lastSeparator)
+                {
+                    lastSeparator = index;
+                    lastSeparatorLength = separator.Length;
+                }
+            }
+
+            if (firstSeparator >= 0)
+            {
+                titles.Add(trimmed.Substring(firstSeparator + firstSeparatorLength).Trim());
+            }
+            if (lastSeparator >= 0 && lastSeparator != firstSeparator)
+            {
+                titles.Add(trimmed.Substring(lastSeparator + lastSeparatorLength).Trim());
+            }
+
+            int middleDot = trimmed.LastIndexOf(MiddleDotSeparator, StringComparison.Ordinal);
+            if (middleDot >= 0)
+            {
+                titles.Add(trimmed.Substring(middleDot + MiddleDotSeparator.Length).Trim());
+            }
+
+            titles.RemoveAll(title => title.Length == 0);
+            return titles;
+        }
+
+        /// <summary>
+        /// Every way this line is worth comparing: whole, whole without bracketed parts, and - for lines that put
+        /// artists in front - each title reading, again with and without its own bracketed parts.
+        /// </summary>
+        public static List<TrackQueryForm> BuildQueryForms(string line)
+        {
+            List<TrackQueryForm> forms = new List<TrackQueryForm>();
+            if (string.IsNullOrWhiteSpace(line))
+            {
+                return forms;
+            }
+
+            string trimmed = line.Trim();
+            AddForm(forms, trimmed, WholeLineCeiling);
+            AddForm(forms, StripBracketed(trimmed), StrippedLineCeiling);
+
+            foreach (string title in ExtractTitles(trimmed))
+            {
+                AddForm(forms, title, TitleCeiling);
+                AddForm(forms, StripBracketed(title), StrippedTitleCeiling);
+            }
+
+            return forms;
+        }
+
         /// <summary>How close a text line is to one candidate file, 0.0 (unrelated) to 1.0 (the same name).</summary>
         public static double Score(string textLine, TrackNameCandidate candidate)
         {
@@ -143,9 +272,7 @@ namespace PlaylistMaker.Services
             {
                 return 0.0;
             }
-            string normalizedQuery = Normalize(textLine);
-            string[] queryTokens = Tokenize(normalizedQuery);
-            return Score(normalizedQuery, queryTokens, candidate);
+            return ScoreForms(BuildQueryForms(textLine), candidate);
         }
 
         /// <summary>Same as <see cref="Score(string, TrackNameCandidate)"/> for a path the user picked by hand.</summary>
@@ -158,19 +285,61 @@ namespace PlaylistMaker.Services
             return Score(textLine, new TrackNameCandidate(candidatePath));
         }
 
-        internal static double Score(string normalizedQuery, string[] queryTokens, TrackNameCandidate candidate)
+        /// <summary>The best score any reading of the line reaches against any reading of the file name.</summary>
+        internal static double ScoreForms(IReadOnlyList<TrackQueryForm> forms, TrackNameCandidate candidate)
         {
-            if (normalizedQuery.Length == 0 || candidate.NormalizedName.Length == 0)
+            if (forms == null || forms.Count == 0 || candidate == null)
             {
                 return 0.0;
             }
-            if (string.Equals(normalizedQuery, candidate.NormalizedName, StringComparison.Ordinal))
+
+            bool hasCleanName = candidate.CleanNormalizedName.Length > 0
+                && !string.Equals(candidate.CleanNormalizedName, candidate.NormalizedName, StringComparison.Ordinal);
+
+            double best = 0.0;
+            foreach (TrackQueryForm form in forms)
+            {
+                // a reading whose ceiling is already below the best score cannot improve it
+                if (form.Ceiling > best)
+                {
+                    double score = ScoreAgainst(form.Normalized, form.Tokens, candidate.NormalizedName, candidate.Tokens);
+                    best = Math.Max(best, Math.Min(score, form.Ceiling));
+                }
+
+                if (!hasCleanName)
+                {
+                    continue;
+                }
+
+                double cleanCeiling = Math.Min(form.Ceiling, StrippedFileNameCeiling);
+                if (cleanCeiling <= best)
+                {
+                    continue;
+                }
+
+                double cleanScore = ScoreAgainst(form.Normalized, form.Tokens, candidate.CleanNormalizedName, candidate.CleanTokens);
+                best = Math.Max(best, Math.Min(cleanScore, cleanCeiling));
+            }
+            return best;
+        }
+
+        internal static double ScoreAgainst(
+            string normalizedQuery,
+            string[] queryTokens,
+            string normalizedCandidate,
+            string[] candidateTokens)
+        {
+            if (normalizedQuery.Length == 0 || normalizedCandidate.Length == 0)
+            {
+                return 0.0;
+            }
+            if (string.Equals(normalizedQuery, normalizedCandidate, StringComparison.Ordinal))
             {
                 return 1.0;
             }
 
-            double distanceScore = LevenshteinSimilarity(normalizedQuery, candidate.NormalizedName);
-            if (queryTokens.Length == 0 || candidate.Tokens.Length == 0)
+            double distanceScore = LevenshteinSimilarity(normalizedQuery, normalizedCandidate);
+            if (queryTokens.Length == 0 || candidateTokens.Length == 0)
             {
                 return distanceScore;
             }
@@ -185,7 +354,7 @@ namespace PlaylistMaker.Services
                     continue;
                 }
                 matchableTokens++;
-                coveredTokens += TokenCredit(candidate.Tokens, token);
+                coveredTokens += TokenCredit(candidateTokens, token);
             }
 
             if (matchableTokens == 0 || coveredTokens == 0.0)
@@ -195,42 +364,6 @@ namespace PlaylistMaker.Services
 
             double coverageScore = coveredTokens / matchableTokens * TokenCoverageCeiling;
             return Math.Max(distanceScore, coverageScore);
-        }
-
-        /// <summary>How many of the text line's words appear in the candidate; used to shortlist before the expensive score.</summary>
-        internal static int CountTokenOverlap(string[] queryTokens, string[] candidateTokens)
-        {
-            if (queryTokens.Length == 0 || candidateTokens.Length == 0)
-            {
-                return 0;
-            }
-
-            int overlap = 0;
-            foreach (string token in queryTokens)
-            {
-                if (token.Length < 2)
-                {
-                    continue;
-                }
-                if (HasExactToken(candidateTokens, token))
-                {
-                    overlap++;
-                }
-            }
-            return overlap;
-        }
-
-        /// <summary>Exact word matches only: the shortlist has to stay cheap, so it may not compare letters.</summary>
-        private static bool HasExactToken(string[] tokens, string token)
-        {
-            foreach (string candidateToken in tokens)
-            {
-                if (string.Equals(candidateToken, token, StringComparison.Ordinal))
-                {
-                    return true;
-                }
-            }
-            return false;
         }
 
         /// <summary>1.0 for the same word, <see cref="TokenPartialCredit"/> for a near miss, 0.0 for a different word.</summary>
@@ -254,6 +387,36 @@ namespace PlaylistMaker.Services
                 }
             }
             return bestSimilarity >= TokenSimilarityFloor ? TokenPartialCredit : 0.0;
+        }
+
+        private static void AddForm(List<TrackQueryForm> forms, string text, double ceiling)
+        {
+            if (forms.Count >= MaximumQueryForms)
+            {
+                return;
+            }
+
+            string normalized = Normalize(text);
+            if (normalized.Length == 0)
+            {
+                return;
+            }
+
+            for (int index = 0; index < forms.Count; index++)
+            {
+                if (!string.Equals(forms[index].Normalized, normalized, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                // the same text reached twice keeps the better ceiling
+                if (ceiling > forms[index].Ceiling)
+                {
+                    forms[index] = new TrackQueryForm(normalized, ceiling);
+                }
+                return;
+            }
+
+            forms.Add(new TrackQueryForm(normalized, ceiling));
         }
 
         /// <summary>1.0 for identical strings, 0.0 when nothing matches; edit distance over the longer of the two.</summary>

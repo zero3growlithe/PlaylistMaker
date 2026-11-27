@@ -63,6 +63,11 @@ The **Import from text...** button in the playlist toolbar turns a plain list of
 
 Matching ignores case, accents, punctuation, a leading track number and the file extension. A file name that holds every word of the line plus extra ones (`Artist - Title (Official Video)`) scores 98%, so it shows up as a near miss rather than as an identical name, and one wrong letter inside a long name still lands just under the 99% line instead of falling to red.
 
+Two things make downloader-style libraries work:
+
+- **Downloaded names keep their noise in brackets** (`Bitches (128kbit_AAC).m4a`). Every file name is also compared with those `(...)`/`[...]` segments removed, worth at most 99%, so bitrate and language tags no longer stand between a line and its file.
+- **A line that puts artists in front of the title is also compared by its title alone** - `Mike Enzo · Roel Schutrups · … - Bitches` against `Bitches (128kbit_AAC).m4a` scores 97%. Both "everything after the first `-`" and "everything after the last one" are tried, so `Artist - Album - 03 - Title` works too. A title-only match can never reach 100%, which is why such rows still come up highlighted and you can confirm them at a glance.
+
 ### *Generate ID3 tags from file names*
 
 Right-click a folder (or several) in the tree and pick **Generate ID3 tags from file names...** to fill in artist and album from a search term you type once:

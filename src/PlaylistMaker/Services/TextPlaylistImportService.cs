@@ -82,21 +82,20 @@ namespace PlaylistMaker.Services
 
                 // a line may carry the extension ("01 - Song.mp3"); the candidate names never do
                 string matchingText = MusicFormats.IsMusicFile(line) ? Path.GetFileNameWithoutExtension(line) : line;
-                string normalizedQuery = TrackNameMatcher.Normalize(matchingText);
-                if (normalizedQuery.Length == 0 || candidates.Count == 0)
+                List<TrackQueryForm> forms = TrackNameMatcher.BuildQueryForms(matchingText);
+                if (forms.Count == 0 || candidates.Count == 0)
                 {
                     continue;
                 }
 
-                string[] queryTokens = TrackNameMatcher.Tokenize(normalizedQuery);
-                List<int> shortlist = BuildShortlist(normalizedQuery, queryTokens, candidates, tokenIndex);
+                List<int> shortlist = BuildShortlist(forms, candidates, tokenIndex);
 
                 int bestIndex = -1;
                 double bestScore = 0.0;
                 foreach (int candidateIndex in shortlist)
                 {
                     TrackNameCandidate candidate = candidates[candidateIndex];
-                    double score = TrackNameMatcher.Score(normalizedQuery, queryTokens, candidate);
+                    double score = TrackNameMatcher.ScoreForms(forms, candidate);
                     bool scoreIsBetter = score > bestScore;
                     if (score == bestScore && bestIndex >= 0)
                     {
@@ -175,44 +174,59 @@ namespace PlaylistMaker.Services
         }
 
         /// <summary>
-        /// Candidates worth scoring for one line: first everything that shares a word with it (ranked by how
-        /// many), and when that yields too little also the files whose name has a similar length, which is
-        /// what catches a badly misspelled line.
+        /// Candidates worth scoring for one line: everything that shares a word with any reading of it, ranked
+        /// by the share of that reading the words cover - a file called just "Bitches" covers 100% of the title
+        /// reading of a line full of artists, so it still makes the cut. When nothing shares a word, the files
+        /// whose name has a similar length are offered instead, which catches a badly misspelled line.
         /// </summary>
         private static List<int> BuildShortlist(
-            string normalizedQuery,
-            string[] queryTokens,
+            IReadOnlyList<TrackQueryForm> forms,
             List<TrackNameCandidate> candidates,
             Dictionary<string, List<int>> tokenIndex)
         {
-            Dictionary<int, int> overlapByCandidate = new Dictionary<int, int>();
-            foreach (string token in queryTokens)
+            Dictionary<int, double> bestRatio = new Dictionary<int, double>();
+            foreach (TrackQueryForm form in forms)
             {
-                if (token.Length < 2)
+                if (form.Tokens.Length == 0)
                 {
                     continue;
                 }
-                if (!tokenIndex.TryGetValue(token, out List<int>? bucket))
+
+                Dictionary<int, int> overlapByCandidate = new Dictionary<int, int>();
+                foreach (string token in form.Tokens)
                 {
-                    continue;
+                    if (token.Length < 2 || !tokenIndex.TryGetValue(token, out List<int>? bucket))
+                    {
+                        continue;
+                    }
+                    foreach (int candidateIndex in bucket)
+                    {
+                        overlapByCandidate.TryGetValue(candidateIndex, out int overlap);
+                        overlapByCandidate[candidateIndex] = overlap + 1;
+                    }
                 }
-                foreach (int candidateIndex in bucket)
+
+                foreach (KeyValuePair<int, int> pair in overlapByCandidate)
                 {
-                    overlapByCandidate.TryGetValue(candidateIndex, out int overlap);
-                    overlapByCandidate[candidateIndex] = overlap + 1;
+                    double ratio = (double)pair.Value / form.Tokens.Length;
+                    if (!bestRatio.TryGetValue(pair.Key, out double existing) || ratio > existing)
+                    {
+                        bestRatio[pair.Key] = ratio;
+                    }
                 }
             }
 
-            List<int> ranked = new List<int>(overlapByCandidate.Keys);
+            int wholeLineLength = forms[0].Normalized.Length;
+            List<int> ranked = new List<int>(bestRatio.Keys);
             ranked.Sort((left, right) =>
             {
-                int overlapComparison = overlapByCandidate[right].CompareTo(overlapByCandidate[left]);
-                if (overlapComparison != 0)
+                int ratioComparison = bestRatio[right].CompareTo(bestRatio[left]);
+                if (ratioComparison != 0)
                 {
-                    return overlapComparison;
+                    return ratioComparison;
                 }
-                int leftDistance = Math.Abs(candidates[left].NormalizedName.Length - normalizedQuery.Length);
-                int rightDistance = Math.Abs(candidates[right].NormalizedName.Length - normalizedQuery.Length);
+                int leftDistance = Math.Abs(candidates[left].NormalizedName.Length - wholeLineLength);
+                int rightDistance = Math.Abs(candidates[right].NormalizedName.Length - wholeLineLength);
                 int distanceComparison = leftDistance.CompareTo(rightDistance);
                 return distanceComparison != 0 ? distanceComparison : left.CompareTo(right);
             });
@@ -235,15 +249,15 @@ namespace PlaylistMaker.Services
                 {
                     continue;
                 }
-                int distance = Math.Abs(candidates[candidateIndex].NormalizedName.Length - normalizedQuery.Length);
-                if (nearestByLength.Count == ShortlistSize && distance >= Math.Abs(candidates[nearestByLength[nearestByLength.Count - 1]].NormalizedName.Length - normalizedQuery.Length))
+                int distance = Math.Abs(candidates[candidateIndex].NormalizedName.Length - wholeLineLength);
+                if (nearestByLength.Count == ShortlistSize && distance >= Math.Abs(candidates[nearestByLength[nearestByLength.Count - 1]].NormalizedName.Length - wholeLineLength))
                 {
                     continue;
                 }
 
                 int insertAt = nearestByLength.Count;
                 while (insertAt > 0
-                    && Math.Abs(candidates[nearestByLength[insertAt - 1]].NormalizedName.Length - normalizedQuery.Length) > distance)
+                    && Math.Abs(candidates[nearestByLength[insertAt - 1]].NormalizedName.Length - wholeLineLength) > distance)
                 {
                     insertAt--;
                 }
