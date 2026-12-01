@@ -68,6 +68,20 @@ Two things make downloader-style libraries work:
 - **Downloaded names keep their noise in brackets** (`Bitches (128kbit_AAC).m4a`). Every file name is also compared with those `(...)`/`[...]` segments removed, worth at most 99%, so bitrate and language tags no longer stand between a line and its file.
 - **A line that puts artists in front of the title is also compared by its title alone** - `Mike Enzo · Roel Schutrups · … - Bitches` against `Bitches (128kbit_AAC).m4a` scores 97%. Both "everything after the first `-`" and "everything after the last one" are tried, so `Artist - Album - 03 - Title` works too. A title-only match can never reach 100%, which is why such rows still come up highlighted and you can confirm them at a glance.
 
+### *Import playlist from a link*
+
+The **Import from link...** button downloads the track names of a playlist and then runs the text import above on them:
+
+1. Paste the link of a **public or unlisted YouTube playlist**, a **SoundCloud set**, or a **Spotify playlist or album** and press **Download names**. Nothing but the names is fetched - no audio, no account, no API key.
+2. The window lists what it read, with the count and anything the site truncated: YouTube's page carries 100 rows, SoundCloud long sets need extra requests, Spotify's public embed stops at 50 tracks.
+3. **Continue to matching...** writes the names to `%TEMP%\PlaylistMaker\<playlist> (<site>).txt` and hands them to the same options window, matcher and review window the text import uses. The folder, the subfolders and both similarity lines behave exactly as described above, and a new tab is named after the playlist.
+
+Single videos and single tracks work too - they produce a one-line list.
+
+**One window at a time**
+
+A second start of the app does not open a second copy: the running window is restored and focused instead, so two instances can never write the same playlists at once.
+
 ### *Generate ID3 tags from file names*
 
 Right-click a folder (or several) in the tree and pick **Generate ID3 tags from file names...** to fill in artist and album from a search term you type once:

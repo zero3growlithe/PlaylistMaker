@@ -879,8 +879,111 @@ namespace PlaylistMaker
                 startFolder = SafeDirectoryOf(textDialog.FileName);
             }
 
+            await RunTextImportAsync(textDialog.FileName, startFolder, null).ConfigureAwait(true);
+        }
+
+        /// <summary>
+        /// Asks for a public or unlisted playlist link, downloads its track names and hands them to the text
+        /// import. The names are written to a temporary .txt file so both routes share one code path: the
+        /// matching, the review window and the tab handling are exactly the same.
+        /// </summary>
+        private async void OnImportFromLinkClick(object sender, RoutedEventArgs e)
+        {
+            ImportFromLinkWindow linkWindow = new ImportFromLinkWindow
+            {
+                Owner = this
+            };
+            if (linkWindow.ShowDialog() != true)
+            {
+                UpdateSummary("Import from a link cancelled.");
+                return;
+            }
+
+            IReadOnlyList<string> trackNames = linkWindow.TrackNames;
+            if (trackNames.Count == 0)
+            {
+                UpdateSummary("The link yielded no track names.");
+                return;
+            }
+
+            string textFilePath;
+            try
+            {
+                textFilePath = WriteLinkImportTextFile(trackNames, linkWindow.PlaylistName, linkWindow.Provider);
+            }
+            catch (IOException exception)
+            {
+                MessageBox.Show(
+                    this,
+                    "The downloaded names could not be written to a temporary file: " + exception.Message,
+                    "Import playlist from a link",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+            catch (UnauthorizedAccessException exception)
+            {
+                MessageBox.Show(
+                    this,
+                    "The downloaded names could not be written to a temporary file: " + exception.Message,
+                    "Import playlist from a link",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Warning);
+                return;
+            }
+
+            string searchFolder = userSettings.TextImportSearchFolder;
+            if (!Directory.Exists(searchFolder))
+            {
+                searchFolder = string.Empty;
+            }
+
+            UpdateSummary("Downloaded " + trackNames.Count + (trackNames.Count == 1 ? " track name" : " track names")
+                + " from " + PlaylistLinkImportService.Describe(linkWindow.Provider) + ".");
+            await RunTextImportAsync(textFilePath, searchFolder, linkWindow.PlaylistName).ConfigureAwait(true);
+        }
+
+        /// <summary>Writes the downloaded names into %TEMP%\PlaylistMaker and returns the path.</summary>
+        private static string WriteLinkImportTextFile(
+            IReadOnlyList<string> trackNames,
+            string playlistName,
+            PlaylistLinkProvider provider)
+        {
+            string folder = Path.Combine(Path.GetTempPath(), "PlaylistMaker");
+            Directory.CreateDirectory(folder);
+
+            string baseName = MakeSafeFileName(playlistName.Length > 0 ? playlistName : "playlist");
+            string path = Path.Combine(folder, baseName + " (" + PlaylistLinkImportService.Describe(provider) + ").txt");
+            File.WriteAllLines(path, trackNames, new UTF8Encoding(false));
+            return path;
+        }
+
+        private static string MakeSafeFileName(string value)
+        {
+            char[] invalidCharacters = Path.GetInvalidFileNameChars();
+            StringBuilder builder = new StringBuilder(value.Length);
+            foreach (char current in value)
+            {
+                builder.Append(Array.IndexOf(invalidCharacters, current) >= 0 ? '_' : current);
+            }
+
+            string result = builder.ToString().Trim();
+            if (result.Length > 80)
+            {
+                result = result.Substring(0, 80).Trim();
+            }
+
+            return result.Length == 0 ? "playlist" : result;
+        }
+
+        /// <summary>
+        /// The one import path both routes use: options window, matching, review window, and adding the
+        /// accepted files to a tab.
+        /// </summary>
+        private async Task RunTextImportAsync(string textFilePath, string startFolder, string? suggestedTabName)
+        {
             TextImportOptionsWindow options = new TextImportOptionsWindow(
-                textDialog.FileName,
+                textFilePath,
                 startFolder,
                 userSettings.TextImportIncludeSubfolders,
                 userSettings.TextImportWarningPercent,
@@ -894,7 +997,8 @@ namespace PlaylistMaker
                 return;
             }
 
-            string textFilePath = options.TextFilePath;
+            // the parameter carries the file the caller wants imported (a picked one or a downloaded one)
+            textFilePath = options.TextFilePath;
             string searchFolder = options.SearchFolder;
             bool includeSubfolders = options.IncludeSubfolders;
             double warningThreshold = options.WarningThreshold;
@@ -974,7 +1078,14 @@ namespace PlaylistMaker
             if (createNewTab)
             {
                 PlaylistTab importTab = viewModel.CreateTab();
-                importTab.Name = "Import - " + Path.GetFileNameWithoutExtension(textFilePath);
+                string tabName = string.IsNullOrWhiteSpace(suggestedTabName)
+                    ? Path.GetFileNameWithoutExtension(textFilePath)
+                    : suggestedTabName.Trim();
+                if (tabName.Length > 40)
+                {
+                    tabName = tabName.Substring(0, 40).Trim();
+                }
+                importTab.Name = "Import - " + tabName;
             }
 
             int added = viewModel.AddPaths(selectedPaths);

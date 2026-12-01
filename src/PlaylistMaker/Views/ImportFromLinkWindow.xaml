@@ -1,0 +1,53 @@
+<Window x:Class="PlaylistMaker.Views.ImportFromLinkWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Import playlist from a link" Height="520" Width="680"
+        WindowStartupLocation="CenterOwner" ResizeMode="CanResize"
+        Background="{DynamicResource WindowBackground}">
+    <Grid Margin="16">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0" x:Name="HeaderText" FontWeight="SemiBold" TextWrapping="Wrap"
+                   Margin="0,0,0,12" />
+
+        <TextBlock Grid.Row="1" Text="Playlist link" FontWeight="SemiBold" Margin="0,0,0,6" />
+        <Grid Grid.Row="2" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <TextBox Grid.Column="0" x:Name="LinkBox" KeyDown="OnLinkKeyDown"
+                     ToolTip="A public or unlisted YouTube playlist, a SoundCloud set, or a Spotify playlist or album." />
+            <Button Grid.Column="1" x:Name="FetchButton" Content="Download names" Margin="8,0,0,0"
+                    Click="OnFetchClick"
+                    ToolTip="Read the track names of that playlist. Nothing is downloaded except the names." />
+        </Grid>
+
+        <TextBlock Grid.Row="3" x:Name="StatusText" TextWrapping="Wrap" Margin="0,0,0,8"
+                   Foreground="{DynamicResource TextSecondary}" />
+
+        <Border Grid.Row="4" BorderThickness="1" BorderBrush="{DynamicResource PanelBorder}"
+                CornerRadius="4">
+            <ListBox x:Name="TrackListBox" BorderThickness="0" Background="Transparent"
+                     ScrollViewer.HorizontalScrollBarVisibility="Auto" />
+        </Border>
+
+        <TextBlock Grid.Row="5" x:Name="NoteText" Style="{StaticResource HintText}"
+                   TextWrapping="Wrap" Margin="0,8,0,0" />
+
+        <StackPanel Grid.Row="6" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,12,0,0">
+            <Button x:Name="ContinueButton" Content="Continue to matching..." IsDefault="True"
+                    IsEnabled="False" Click="OnContinueClick"
+                    ToolTip="Write the names to a text file and continue with the usual text import." />
+            <Button Content="Cancel" IsCancel="True" />
+        </StackPanel>
+    </Grid>
+</Window>

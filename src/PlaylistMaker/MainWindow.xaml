@@ -184,6 +184,8 @@
                             <Button Content="Load" Click="OnLoadClick" ToolTip="Replaces the entries of the current tab" />
                             <Button Content="Import from text..." Click="OnImportFromTextClick"
                                     ToolTip="Read a text file with one track name per line and look the files up in a folder" />
+                            <Button Content="Import from link..." Click="OnImportFromLinkClick"
+                                    ToolTip="Download the track names of a YouTube, SoundCloud or Spotify playlist, then match them like the text import does" />
                             <Button Content="View in Explorer" Click="OnViewInExplorerClick" ToolTip="E" />
                             <Button Content="Undo" Click="OnUndoClick" ToolTip="Ctrl+Z" />
                             <Button Content="Redo" Click="OnRedoClick" ToolTip="Ctrl+Y" />
